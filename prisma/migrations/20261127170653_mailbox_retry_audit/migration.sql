@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "OrderLogAction" ADD VALUE 'MAILBOX_RETRY_QUEUED';

@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mailbox Order Manager
 
-## Getting Started
+Internal order management for pre-warmed Google and Microsoft mailboxes.
 
-First, run the development server:
+> Demo video: record and add the required 2–3 minute link here before submission. It is intentionally not fabricated in this repository.
+
+## Requirements
+
+- Node.js 20+
+- Docker Desktop / Docker Compose
+
+## Quick start
+
+```bash
+cp .env.example .env
+docker compose up -d
+npm install
+npx prisma migrate dev
+npm run db:seed
+```
+
+Start the web application and the worker in separate terminals:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run worker
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Seeded logins
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+All seeded accounts use the password `Mailbox123!`.
 
-## Learn More
+| Role | Email |
+| --- | --- |
+| Admin | `admin@mailboxes.local` |
+| Customer | `chris@mailboxes.local` |
+| Customer | `dana@mailboxes.local` |
+| Customer | `mina@mailboxes.local` |
+| Customer | `sam@mailboxes.local` |
 
-To learn more about Next.js, take a look at the following resources:
+## Tests
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+After the database is running and migrations are applied:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run test:unit
+npm run test:integration
+```
 
-## Deploy on Vercel
+The integration test creates and cleans up its own customer and order. Run `npm run lint` and `npm run build` for broader checks.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Behaviour
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- A customer submits a domain, provider, and a mailbox count from 1 to 50.
+- The browser holds one idempotency key for the whole form submission. Retrying the same request returns the existing order rather than creating another one.
+- The background worker creates mailbox records one at a time through a mocked provider. Each provider call takes a few seconds and has an approximately 20% failure chance.
+- An order becomes `ACTIVE` when at least one mailbox is provisioned. Individual failed mailboxes remain visible in the order detail. An order becomes `FAILED` only when no mailbox succeeds or when an unrecoverable worker error occurs.
+- An administrator can retry a failed order. The retry resets failed mailboxes to pending and logs the `FAILED → PENDING` transition.
+- Start the worker with `npm run worker`; web requests only enqueue jobs. Stale job locks are released when the worker starts, and atomic conditional updates prevent two workers from claiming the same job or mailbox.
+
+## Project notes
+
+- Architecture and design decisions: `docs/ARCHITECTURE.md`
+- AI/tooling worklog: `docs/AI_WORKLOG.md`
+- Development guidance: `CLAUDE.md`
+
+## Known limitations
+
+- Providers are mocks; no real mailbox account is created.
+- The worker uses the database as a lightweight queue. A dedicated queue such as BullMQ/Redis would be a better fit for high-volume production work.
+- No demo video is included yet.

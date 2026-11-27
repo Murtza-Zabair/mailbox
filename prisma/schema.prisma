@@ -1,0 +1,147 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MailProvider {
+  GOOGLE
+  MICROSOFT
+}
+
+enum OrderStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum MailboxStatus {
+  PENDING
+  PROVISIONING
+  ACTIVE
+  FAILED
+}
+
+enum OrderLogActor {
+  CUSTOMER
+  ADMIN
+  WORKER
+}
+
+enum OrderLogAction {
+  ORDER_CREATED
+  STATUS_CHANGED
+  CANCELLED
+  MAILBOX_RETRY_QUEUED
+}
+
+enum ProvisioningJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model User {
+  id        String     @id @default(uuid())
+  name      String
+  email     String     @unique
+  password  String
+  role      UserRole   @default(USER)
+  status    UserStatus @default(ACTIVE)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  orders    Order[]
+  orderLogs OrderLog[] @relation("OrderLogActorUser")
+}
+
+model Order {
+  id                    String       @id @default(uuid())
+  orderNumber           String       @unique
+  userId                String
+  domain                String
+  provider              MailProvider
+  mailboxLimit          Int
+  status                OrderStatus  @default(PENDING)
+  isCancelled           Boolean      @default(false)
+  idempotencyKey        String
+  totalMailboxes        Int          @default(0)
+  failedMailboxes       Int          @default(0)
+  adminNotes            String?
+  provisioningStartedAt DateTime?
+  provisioningAttempt   Int          @default(0)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  user                  User         @relation(fields: [userId], references: [id])
+  mailboxes             Mailbox[]
+  logs                  OrderLog[]
+  provisioningJob       ProvisioningJob?
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, provider, createdAt])
+}
+
+model Mailbox {
+  id                String        @id @default(uuid())
+  orderId           String
+  email             String        @unique
+  username          String
+  status            MailboxStatus @default(PENDING)
+  providerMailboxId String?
+  errorMessage      String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  logs              OrderLog[]
+
+  @@index([orderId, status])
+}
+
+model OrderLog {
+  id          String        @id @default(uuid())
+  orderId     String
+  mailboxId   String?
+  actorUserId String?
+  actor       OrderLogActor
+  action      OrderLogAction
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus?
+  message     String?
+  createdAt   DateTime      @default(now())
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  mailbox     Mailbox?      @relation(fields: [mailboxId], references: [id], onDelete: SetNull)
+  actorUser   User?         @relation("OrderLogActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([mailboxId])
+}
+
+model ProvisioningJob {
+  id          String                @id @default(uuid())
+  orderId     String                @unique
+  status      ProvisioningJobStatus @default(PENDING)
+  attempts    Int                   @default(0)
+  lockedAt    DateTime?
+  completedAt DateTime?
+  lastError   String?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  order       Order                 @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}

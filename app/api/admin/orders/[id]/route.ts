@@ -1,0 +1,19 @@
+import { getAdminOrder } from "@/business-logic/orders/order-service";
+import { getAdminUser } from "@/lib/auth";
+import { apiError } from "@/lib/api-response";
+import { NextResponse } from "next/server";
+
+export async function GET(_request: Request, context: RouteContext<"/api/admin/orders/[id]">) {
+  if (!(await getAdminUser())) {
+    return apiError(403, "FORBIDDEN", "Administrator access is required.");
+  }
+
+  const { id } = await context.params;
+  const order = await getAdminOrder(id);
+
+  if (!order) {
+    return apiError(404, "ORDER_NOT_FOUND", "Order was not found.");
+  }
+
+  return NextResponse.json({ data: { order } });
+}

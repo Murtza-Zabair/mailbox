@@ -1,0 +1,88 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { observer } from "mobx-react-lite";
+import { DashboardHeader } from "@/components/orders/dashboard-header";
+import { StatusBadge } from "@/components/orders/status-badge";
+import type { MailboxStatus } from "@/networking/orders/order-networking";
+import { AdminOrderDetailViewModel, type AdminMailboxFilter } from "@/viewmodel/admin/admin-order-detail-view-model";
+
+const filters: { label: string; value: AdminMailboxFilter }[] = [
+  { label: "All", value: "ALL" },
+  { label: "Success", value: "ACTIVE" },
+  { label: "Pending", value: "PENDING" },
+  { label: "Provisioning", value: "PROVISIONING" },
+  { label: "Failed", value: "FAILED" },
+];
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
+type AdminOrderDetailPageProps = { params: Promise<{ id: string }> };
+
+const AdminOrderDetailPage = observer(function AdminOrderDetailPage({ params }: AdminOrderDetailPageProps) {
+  const [viewModel] = useState(() => new AdminOrderDetailViewModel());
+  const [orderId, setOrderId] = useState("");
+
+  useEffect(() => {
+    void params.then(({ id }) => {
+      setOrderId(id);
+      void viewModel.load(id);
+    });
+  }, [params, viewModel]);
+
+  useEffect(() => {
+    if (!orderId || !["PENDING", "PROVISIONING"].includes(viewModel.order?.status ?? "")) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => void viewModel.load(orderId), 5_000);
+
+    return () => window.clearInterval(intervalId);
+  }, [orderId, viewModel, viewModel.order?.status]);
+
+  const order = viewModel.order;
+
+  return (
+    <main className="min-h-screen bg-[#f7fbff] text-slate-900">
+      <DashboardHeader homeHref="/admin" />
+      <section className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+        <Link className="inline-flex text-sm font-medium text-sky-700 hover:text-sky-800" href="/admin">← Back to operations</Link>
+        {viewModel.isLoading || !orderId ? (
+          <div className="mt-6 rounded-2xl border border-sky-100 bg-white p-10 text-center text-sm text-slate-500">Loading order…</div>
+        ) : viewModel.error || !order ? (
+          <div className="mt-6 rounded-2xl border border-red-100 bg-red-50 p-5 text-sm text-red-700">{viewModel.error || "Order was not found."}</div>
+        ) : (
+          <>
+            <div className="mt-6 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+              <div>
+                <p className="text-sm font-semibold tracking-wide text-sky-700">ADMIN ORDER DETAIL</p>
+                <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{order.domain}</h1>
+                <p className="mt-2 text-sm text-slate-500">{order.orderNumber} · {order.user.name} ({order.user.email})</p>
+              </div>
+              <div className="flex items-center gap-3">
+                {order.status === "FAILED" && !order.isCancelled && <button className="rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white hover:bg-sky-700 disabled:bg-sky-300" disabled={viewModel.isRetrying} onClick={() => void viewModel.retry()} type="button">{viewModel.isRetrying ? "Retrying…" : "Retry provisioning"}</button>}
+                <StatusBadge status={order.status} />
+              </div>
+            </div>
+
+            <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {[["Provider", order.provider === "GOOGLE" ? "Google" : "Microsoft"], ["Requested", String(order.mailboxLimit)], ["Active", String(order.totalMailboxes)], ["Failed", String(order.failedMailboxes)]].map(([label, value]) => <div className="rounded-2xl border border-sky-100 bg-white p-5 shadow-sm" key={label}><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</p><p className="mt-2 text-xl font-semibold text-slate-800">{value}</p></div>)}
+            </div>
+
+            <section className="mt-8 overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm">
+              <div className="flex flex-col gap-4 border-b border-sky-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6"><div><h2 className="font-semibold text-slate-800">Mailboxes</h2><p className="mt-1 text-sm text-slate-500">{viewModel.filteredMailboxes.length} of {order.mailboxes.length} shown</p></div><div className="flex flex-wrap gap-2">{filters.map((filter) => <button className={`rounded-lg px-3 py-2 text-xs font-semibold ${viewModel.mailboxFilter === filter.value ? "bg-sky-100 text-sky-800" : "bg-slate-50 text-slate-500 hover:bg-sky-50"}`} key={filter.value} onClick={() => viewModel.setMailboxFilter(filter.value)} type="button">{filter.label}</button>)}</div></div>
+              <div className="divide-y divide-sky-50">{viewModel.filteredMailboxes.map((mailbox) => <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6" key={mailbox.id}><div><p className="font-medium text-slate-800">{mailbox.email}</p>{mailbox.errorMessage && <p className="mt-1 text-sm text-red-600">{mailbox.errorMessage}</p>}</div><div className="flex items-center gap-3">{mailbox.status === "FAILED" && <button className="rounded-lg border border-sky-200 px-3 py-2 text-xs font-semibold text-sky-700 hover:bg-sky-50 disabled:opacity-50" disabled={viewModel.retryingMailboxId === mailbox.id} onClick={() => void viewModel.retryMailbox(mailbox.id)} type="button">{viewModel.retryingMailboxId === mailbox.id ? "Queueing…" : "Retry mailbox"}</button>}<StatusBadge status={mailbox.status as MailboxStatus} /></div></div>)}</div>
+            </section>
+
+            <section className="mt-8 rounded-2xl border border-sky-100 bg-white p-5 shadow-sm sm:p-6"><h2 className="font-semibold text-slate-800">Audit log</h2><ol className="mt-5 space-y-4">{order.logs.map((log) => <li className="border-l-2 border-sky-200 pl-4" key={log.id}><p className="text-sm font-medium text-slate-700">{log.message || `${log.fromStatus ?? "New"} → ${log.toStatus ?? "Updated"}`}</p><p className="mt-1 text-xs text-slate-400">{log.actorUser?.name || log.actor.toLowerCase()} · {formatDate(log.createdAt)}</p></li>)}</ol></section>
+          </>
+        )}
+      </section>
+    </main>
+  );
+});
+
+export default AdminOrderDetailPage;
